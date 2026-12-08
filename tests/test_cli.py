@@ -38,6 +38,7 @@ if [[ "$1" == install && "${MOCK_NO_INSTALL:-}" != 1 ]]; then
     shift; for arg; do [[ "$arg" == -* ]] || printf '%s\\n' "$arg" >> "$INVENTORY"; done
 fi
 exit 0''')
+        self.mock('apt-cache', '''[[ "${MOCK_NO_CANDIDATE:-}" != 1 ]] && echo "  Candidate: 1.0" || echo "  Candidate: (none)"''')
         self.mock('sudo', '''case "$1" in -p) exit "${MOCK_AUTH_FAIL:-0}";; apt) exec apt "${@:2}";; *) echo 'Unexpected privileged command' >&2; exit 99;; esac''')
         self.mock('brew', '''case "$1" in
 list) [[ "${MOCK_BREW_FAIL:-}" != 1 ]] || exit 1; cat "$INVENTORY";;
@@ -81,7 +82,7 @@ upgrade) echo 'Homebrew upgrade mock';;
             if proc.poll() is None: proc.kill(); proc.wait()
 
     def test_version_help(self):
-        self.assertEqual(self.run_cli('--version').stdout.strip(), 'ZeroTrustKit v1.2.4')
+        self.assertEqual(self.run_cli('--version').stdout.strip(), 'ZeroTrustKit v1.2.5')
         self.assertIn('--verbose', self.run_cli('--help').stdout)
 
     def test_linux_all_present(self):
@@ -176,6 +177,25 @@ upgrade) echo 'Homebrew upgrade mock';;
         self.assertNotEqual(r.returncode, 0)
         self.assertIn('authentication was not granted', r.stdout)
         self.assertNotIn('[OK]', r.stdout)
+
+    def test_vendor_install_uses_configured_apt(self):
+        for tool, package in [('azure_cli', 'azure-cli'), ('docker', 'docker-ce'), ('aws_cli', 'awscli'), ('kubernetes', 'kubectl')]:
+            with self.subTest(tool=tool):
+                r = self.run_cli('--install', tool)
+                self.assertEqual(r.returncode, 0, r.stdout)
+                self.assertIn(package, self.inventory.read_text().splitlines())
+
+    def test_missing_vendor_package_fails_closed(self):
+        r = self.run_cli('--install', 'lazydocker', MOCK_NO_CANDIDATE='1')
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('No configured APT package', r.stdout)
+        self.assertNotIn('[OK]', r.stdout)
+
+    def test_no_remote_installers_or_docker_group_mutation(self):
+        source = SCRIPT.read_text()
+        for token in ('curl -', 'wget -', 'sudo -E', 'sudo usermod', 'apt-add-repository', 'sudo gpg'):
+            self.assertNotIn(token, source)
+        self.assertIn('APT::Get::AllowUnauthenticated=false', source)
 
     def test_invalid_tool(self):
         r = self.run_cli('--install', 'bogus')

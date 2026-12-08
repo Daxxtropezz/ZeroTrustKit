@@ -1,3 +1,11 @@
+ztk (1.2.5~resolute) resolute; urgency=medium
+
+  * Restrict Linux installations to configured APT package sources.
+  * Reject direct root installation and remove automatic Docker group changes.
+  * Require APT authentication and sanitize terminal log excerpts.
+
+ -- Daxxtropezz <miraflores.john@gmail.com>  Tue, 08 Dec 2026 17:30:00 +0800
+
 ztk (1.2.4~resolute) resolute; urgency=medium
 
   * Add green ASCII shield, shell and lock branding.

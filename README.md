@@ -13,7 +13,7 @@ One command. Complete DevSecOps workstation.
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.2.4-green.svg">
+  <img src="https://img.shields.io/badge/version-1.2.5-green.svg">
   <img src="https://img.shields.io/badge/platform-Ubuntu%20%7C%20macOS-orange.svg">
   <img src="https://img.shields.io/badge/arch-amd64%20%7C%20arm64-informational.svg">
   <img src="https://img.shields.io/badge/package-APT%20%7C%20Homebrew-informational.svg">
@@ -29,7 +29,7 @@ ZeroTrustKit (ZTK) is a cross-platform DevSecOps bootstrap platform for quickly 
 
 ZTK provides an interactive terminal interface that lets engineers install or update commonly used DevOps and DevSecOps tools from one place. It automatically detects the operating system and architecture, then selects the appropriate installation backend:
 
-- **Ubuntu/Linux:** APT and vendor-provided Linux installers
+- **Ubuntu/Linux:** APT using existing administrator-configured repositories
 - **macOS:** Homebrew
 - **Linux architectures:** AMD64/x86_64 and ARM64/aarch64
 - **macOS architectures:** Intel and Apple Silicon
@@ -44,8 +44,8 @@ graph TD
     B -->|Linux| C{Detect Architecture}
     B -->|macOS| D[Homebrew]
 
-    C -->|AMD64| E[APT / Vendor AMD64 Installers]
-    C -->|ARM64| F[APT / Vendor ARM64 Installers]
+    C -->|AMD64| E[APT (AMD64)]
+    C -->|ARM64| F[APT (ARM64)]
 
     D --> G{Choose Mode}
     E --> G
@@ -159,14 +159,14 @@ sudo apt install ztk
 
 ### Supported Linux Architectures
 
-ZTK v1.2.4 detects the host architecture and maps architecture-specific third-party downloads accordingly:
+ZTK v1.2.5 detects the host architecture and delegates package architecture selection to the package manager:
 
 | Architecture | Common Names | ZTK Support |
 | --- | --- | :---: |
 | AMD64 | `x86_64`, `amd64` | ✓ |
 | ARM64 | `arm64`, `aarch64` | ✓ |
 
-Architecture-aware installation is used for tools such as AWS CLI, kubectl, Minikube, Snyk, and Lazydocker where the upstream project provides architecture-specific artifacts.
+APT and Homebrew select compatible packages for the host architecture. Some tools do not have packages in default APT repositories; install them using verified vendor instructions if a suitable repository is unavailable.
 
 > Individual third-party tools are still subject to the architectures and Linux distributions supported by their upstream vendors.
 
@@ -178,9 +178,9 @@ Azure CLI is available as the `azure_cli` ZTK tool.
 ztk --install azure_cli
 ```
 
-ZTK uses Microsoft's Debian/Ubuntu installer when Azure CLI is not already installed and APT for subsequent upgrades.
+ZTK uses the existing APT package source for Azure CLI. Configure the official Microsoft repository and verify its signing key separately before installing.
 
-> Microsoft currently documents Ubuntu 22.04 (`jammy`) and Ubuntu 24.04 (`noble`) as tested Ubuntu releases for Azure CLI packages. On another Ubuntu codename, ZTK displays a warning and attempts the official Microsoft installer, but successful installation is not guaranteed.
+> Microsoft currently documents Ubuntu 22.04 (`jammy`) and Ubuntu 24.04 (`noble`) as tested Ubuntu releases for Azure CLI packages. On another Ubuntu codename, ZTK displays a warning and uses the existing configured APT source only, if available.
 
 ---
 
@@ -353,21 +353,21 @@ ztk --help
 ZTK automatically detects the host operating system using `uname -s` and the architecture using `uname -m`.
 
 ```text
-Linux / x86_64  -> APT + AMD64 vendor installers
-Linux / aarch64 -> APT + ARM64 vendor installers
+Linux / x86_64  -> APT (AMD64)
+Linux / aarch64 -> APT (ARM64)
 macOS / Intel   -> Homebrew
 macOS / ARM64   -> Homebrew
 ```
 
-On macOS, ZTK uses Homebrew formulae and casks where appropriate. On Ubuntu, it uses APT, PPAs, and vendor-provided installers.
+On macOS, ZTK uses Homebrew formulae and casks where appropriate. On Ubuntu, it uses existing APT repositories only.
 
-For architecture-specific Linux downloads, ZTK translates the host architecture into the naming expected by the upstream project. For example, an `aarch64` Linux host is mapped to ARM64-compatible artifacts.
+ZTK delegates architecture selection to the package manager. It does not download standalone binaries or execute remote installation scripts.
 
 ---
 
 # Preview
 
-The screenshots below show an earlier CLI appearance. The v1.2.4 banner is built in and does not require Figlet or Lolcat.
+The screenshots below show an earlier CLI appearance. The v1.2.5 banner is built in and does not require Figlet or Lolcat.
 
 <img src="assets/ss1.png" alt="Screenshot 1" width="400">
 <img src="assets/ss2.png" alt="Screenshot 2" width="400">
@@ -419,6 +419,8 @@ Contributions are welcome.
 ---
 
 # Security
+
+Run ZTK as a normal user. It requests sudo for APT operations only and does not add users to the Docker group. Linux installations rely on administrator-configured APT repositories; ZTK does not import repository keys or add repositories automatically. If a package is unavailable (for example AWS CLI v2, Snyk, Lazydocker or Minikube on some distributions), use the vendor's verified installation instructions or configure a trusted signed repository first. Existing APT sources, local trust settings and Homebrew taps must still be reviewed by the administrator. APT authentication is explicitly required, but administrator overrides such as `trusted=yes` can undermine it. No guarantee is made that third-party packages are vulnerability-free.
 
 If you discover a security issue, please open a private security report through GitHub Security Advisories rather than a public issue.
 
