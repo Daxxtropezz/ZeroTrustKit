@@ -6,11 +6,13 @@ on:
       - main
     paths:
       - "ztk"
+      - "tests/**"
       - ".github/workflows/ci.yml"
 
   pull_request:
     paths:
       - "ztk"
+      - "tests/**"
       - ".github/workflows/ci.yml"
 
   workflow_dispatch:
@@ -191,6 +193,12 @@ jobs:
               print(result.stderr)
               raise SystemExit(result.returncode)
           PY
+
+      - name: Run offline CLI regression tests
+        shell: bash
+        run: |
+          export PATH="$(dirname "${{ steps.bash.outputs.path }}"):$PATH"
+          python3 tests/test_cli.py
 
       - name: Reject unknown option
         shell: bash

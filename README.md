@@ -13,7 +13,7 @@ One command. Complete DevSecOps workstation.
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.2.3-blue.svg">
+  <img src="https://img.shields.io/badge/version-1.2.4-green.svg">
   <img src="https://img.shields.io/badge/platform-Ubuntu%20%7C%20macOS-orange.svg">
   <img src="https://img.shields.io/badge/arch-amd64%20%7C%20arm64-informational.svg">
   <img src="https://img.shields.io/badge/package-APT%20%7C%20Homebrew-informational.svg">
@@ -81,7 +81,10 @@ graph TD
 - Update supported tools to newer versions
 - Platform-aware APT/Homebrew backend
 - AMD64 and ARM64 Linux architecture detection
-- Colorized terminal interface
+- Green terminal theme with built-in shield, shell prompt and lock ASCII banner
+- Base-package inventory with installed counts and missing package names
+- Quiet installation progress by default; full output with `--verbose`
+- Failed operations retain a private diagnostic log and remain selected for retry
 - Direct single-tool installation through CLI flags
 
 ### Included Tools
@@ -156,7 +159,7 @@ sudo apt install ztk
 
 ### Supported Linux Architectures
 
-ZTK v1.2.3 detects the host architecture and maps architecture-specific third-party downloads accordingly:
+ZTK v1.2.4 detects the host architecture and maps architecture-specific third-party downloads accordingly:
 
 | Architecture | Common Names | ZTK Support |
 | --- | --- | :---: |
@@ -290,6 +293,26 @@ ztk --list
 ztk --status
 ```
 
+The Base Packages entry now reflects the actual package-manager inventory:
+
+- Ubuntu, Debian-based Linux and Ubuntu WSL: checks installed APT packages using `dpkg-query` (14 packages).
+- macOS: checks installed Homebrew formulae (9 packages); system-provided commands do not count as Homebrew formulae.
+- A partial installation lists each missing package; an unavailable package manager is reported as unknown.
+- Base packages can still be selected to install missing dependencies or update installed packages.
+
+Run from Bash or Zsh as `ztk` (or `bash ./ztk` for a source checkout). Use modern Bash 4+ on macOS. WSL runs the Linux backend; native Windows Git Bash and non-APT Linux distributions are not supported installation targets.
+
+## Installation output
+
+By default, ZTK shows compact progress and a final success/failure status. Detailed installer output is captured privately and removed on success. Failed operations retain a temporary log (owner-only permissions) and display its path and last 15 lines. Authentication still uses sudo when required; no password is stored or bypassed. Quiet mode does not accept installer input from stdin. If a package or vendor installer needs interactive input, rerun with verbose mode:
+
+```bash
+ztk --verbose
+ztk --verbose --install azure_cli
+```
+
+`NO_COLOR=1 ztk` disables theme colors. Homebrew must already be installed on macOS (see https://brew.sh/).
+
 ---
 
 ## Help
@@ -343,6 +366,8 @@ For architecture-specific Linux downloads, ZTK translates the host architecture 
 ---
 
 # Preview
+
+The screenshots below show an earlier CLI appearance. The v1.2.4 banner is built in and does not require Figlet or Lolcat.
 
 <img src="assets/ss1.png" alt="Screenshot 1" width="400">
 <img src="assets/ss2.png" alt="Screenshot 2" width="400">
