@@ -3,11 +3,11 @@
 #===============================================================================
 #  ZeroTrustKit - DevSecOps Bootstrap Platform
 #  Author: Daxxtropezz  
-#  Version: 1.2.4
+#  Version: 1.2.5
 #===============================================================================
 
 SCRIPT_NAME="ztk"
-SCRIPT_VERSION="1.2.4"
+SCRIPT_VERSION="1.2.5"
 APP_NAME="ZeroTrustKit"
 APP_AUTHOR="Daxxtropezz"
 
@@ -120,15 +120,7 @@ BASE_STATUS_KNOWN=1
 #===============================================================================
 
 case "$ARCH" in
-    x86_64|amd64)
-        LINUX_ARCH="amd64"
-        AWS_ARCH="x86_64"
-        SNYK_ARCH=""
-        ;;
-    arm64|aarch64)
-        LINUX_ARCH="arm64"
-        AWS_ARCH="aarch64"
-        SNYK_ARCH="-arm64"
+    x86_64|amd64|arm64|aarch64)
         ;;
     *)
         echo "Unsupported architecture: $ARCH"
@@ -154,7 +146,7 @@ pkg_install() {
         ensure_homebrew
         brew install "$@"
     else
-        sudo apt install -y "$@"
+        sudo apt install -y -oAPT::Get::AllowUnauthenticated=false -oAcquire::AllowInsecureRepositories=false -oAcquire::AllowDowngradeToInsecureRepositories=false "$@"
     fi
 }
 
@@ -163,7 +155,7 @@ pkg_update() {
         ensure_homebrew
         brew update
     else
-        sudo apt update -qq
+        sudo apt update -qq -oAcquire::AllowInsecureRepositories=false -oAcquire::AllowDowngradeToInsecureRepositories=false -oAPT::Update::Error-Mode=any
     fi
 }
 
@@ -263,12 +255,21 @@ tool_installed() {
     esac
 }
 
-update_if_installed() {
-    local tool="$1"
-    if [ "$tool" != "base_packages" ] && tool_installed "$tool"; then
-        echo -e "${BRIGHT}→ Updating ${TOOL_DISPLAY[$tool]} to latest version...${RESET}"
-        return 0
-    fi
+# Do not import new trust anchors or run network-delivered executables.
+# The administrator must configure and verify vendor repositories separately.
+install_configured_apt() {
+    local tool="$1" package policy candidate
+    shift
+    pkg_update
+    for package in "$@"; do
+        policy=$(LC_ALL=C apt-cache policy "$package")
+        candidate=$(awk '$1 == "Candidate:" {print $2; exit}' <<< "$policy")
+        if [[ -n "$candidate" && "$candidate" != '(none)' ]]; then
+            pkg_install "$package"
+            return 0
+        fi
+    done
+    printf '[FAILED] No configured APT package for %s. Configure a verified vendor repository or install using verified upstream instructions.\n' "$tool" >&2
     return 1
 }
 
@@ -345,273 +346,143 @@ install_git() {
 }
 
 install_terraform() {
-    echo -e "${BRIGHT}→ Installing/Updating Terraform...${RESET}"
-
+    echo -e "${BRIGHT}→ Installing/updating Terraform...${RESET}"
     if [[ "$PLATFORM" == "macos" ]]; then
-        brew tap hashicorp/tap
-
-        if brew list --formula hashicorp/tap/terraform >/dev/null 2>&1; then
-            brew upgrade hashicorp/tap/terraform
-        else
-            brew install hashicorp/tap/terraform
-        fi
+        brew tap | grep -Fxq hashicorp/tap || { echo "Configure the verified HashiCorp Homebrew tap first." >&2; return 1; }
+        brew_install_or_upgrade hashicorp/tap/terraform
     else
-        wget -qO- https://apt.releases.hashicorp.com/gpg \
-            | sudo gpg --dearmor \
-            -o /usr/share/keyrings/hashicorp-archive-keyring.gpg
-
-        echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/hashicorp-archive-keyring.gpg] https://apt.releases.hashicorp.com $(lsb_release -cs) main" \
-            | sudo tee /etc/apt/sources.list.d/hashicorp.list >/dev/null
-
-        pkg_update
-
-        if tool_installed terraform; then
-            sudo apt install --only-upgrade -y terraform
-        else
-            sudo apt install -y terraform
-        fi
+        install_configured_apt "Terraform" terraform
     fi
-
     echo -e "${GREEN}✓ Terraform ready${RESET}"
 }
 
 install_aws_cli() {
-
-    echo -e "${BRIGHT}→ Installing AWS CLI...${RESET}"
-
+    echo -e "${BRIGHT}→ Installing/updating AWS CLI...${RESET}"
     if [[ "$PLATFORM" == "macos" ]]; then
         brew_install_or_upgrade awscli
     else
-        (
-            local tmp
-            tmp=$(mktemp -d "${TMPDIR:-/tmp}/ztk-aws.XXXXXXXX")
-            trap 'rm -rf -- "$tmp"' EXIT
-            curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-${AWS_ARCH}.zip" -o "$tmp/aws.zip"
-            unzip -q "$tmp/aws.zip" -d "$tmp"
-            sudo "$tmp/aws/install" --update
-        )
+        install_configured_apt "AWS CLI" awscli
     fi
-
-    echo -e "${GREEN}✓ AWS CLI installed${RESET}"
+    echo -e "${GREEN}✓ AWS CLI ready${RESET}"
 }
 
 install_docker() {
-
-    echo -e "${BRIGHT}→ Installing/Updating Docker...${RESET}"
-
+    echo -e "${BRIGHT}→ Installing/updating Docker...${RESET}"
     if [[ "$PLATFORM" == "macos" ]]; then
         brew_cask_install_or_upgrade docker-desktop
     else
-        if tool_installed docker; then
-            pkg_update
-            sudo apt install --only-upgrade -y docker-ce
-        else
-            curl -fsSL https://get.docker.com | sudo sh
-            sudo usermod -aG docker "$USER"
-        fi
+        install_configured_apt "Docker" docker-ce docker.io
     fi
-
     echo -e "${GREEN}✓ Docker ready${RESET}"
 }
 
 install_docker_compose() {
-
-    echo -e "${BRIGHT}→ Installing Docker Compose...${RESET}"
-
+    echo -e "${BRIGHT}→ Installing/updating Docker Compose...${RESET}"
     if [[ "$PLATFORM" == "macos" ]]; then
-        brew_install_or_upgrade  docker-compose
+        brew_install_or_upgrade docker-compose
     else
-        sudo curl -fsSL \
-        "https://github.com/docker/compose/releases/latest/download/docker-compose-$(uname -s)-$(uname -m)" \
-        -o /usr/local/bin/docker-compose
-
-        sudo chmod +x /usr/local/bin/docker-compose
+        install_configured_apt "Docker Compose" docker-compose-plugin docker-compose-v2 docker-compose
     fi
-
-    echo -e "${GREEN}✓ Docker Compose installed${RESET}"
+    echo -e "${GREEN}✓ Docker Compose ready${RESET}"
 }
 
 install_lazydocker() {
-    echo -e "${BRIGHT}→ Installing/Updating Lazydocker...${RESET}"
-
+    echo -e "${BRIGHT}→ Installing/updating Lazydocker...${RESET}"
     if [[ "$PLATFORM" == "macos" ]]; then
         brew_install_or_upgrade lazydocker
     else
-        # Upstream installer handles amd64/arm64 architecture mapping.
-        curl -fsSL https://raw.githubusercontent.com/jesseduffield/lazydocker/master/scripts/install_update_linux.sh \
-            | DIR=/usr/local/bin sudo -E bash
+        install_configured_apt "Lazydocker" lazydocker
     fi
-
     echo -e "${GREEN}✓ Lazydocker ready${RESET}"
 }
 
 install_ansible() {
-
-    echo -e "${BRIGHT}→ Installing Ansible...${RESET}"
-
+    echo -e "${BRIGHT}→ Installing/updating Ansible...${RESET}"
     if [[ "$PLATFORM" == "macos" ]]; then
-        brew_install_or_upgrade  ansible
+        brew_install_or_upgrade ansible
     else
-        sudo apt-add-repository --yes --update ppa:ansible/ansible
-        pkg_install ansible
+        install_configured_apt "Ansible" ansible
     fi
-
-    echo -e "${GREEN}✓ Ansible installed${RESET}"
+    echo -e "${GREEN}✓ Ansible ready${RESET}"
 }
 
 install_snyk() {
-    echo -e "${BRIGHT}→ Installing/Updating Snyk...${RESET}"
-
+    echo -e "${BRIGHT}→ Installing/updating Snyk...${RESET}"
     if [[ "$PLATFORM" == "macos" ]]; then
         brew_install_or_upgrade snyk-cli
     else
-        (
-            local tmp
-            tmp=$(mktemp -d "${TMPDIR:-/tmp}/ztk-snyk.XXXXXXXX")
-            trap 'rm -rf -- "$tmp"' EXIT
-            curl --compressed -fsSL "https://downloads.snyk.io/cli/stable/snyk-linux${SNYK_ARCH}" -o "$tmp/snyk"
-            sudo install -m 0755 "$tmp/snyk" /usr/local/bin/snyk
-        )
+        install_configured_apt "Snyk" snyk
     fi
-
     echo -e "${GREEN}✓ Snyk ready${RESET}"
 }
 
 install_trivy() {
-    echo -e "${BRIGHT}→ Installing/Updating Trivy...${RESET}"
-
+    echo -e "${BRIGHT}→ Installing/updating Trivy...${RESET}"
     if [[ "$PLATFORM" == "macos" ]]; then
         brew_install_or_upgrade trivy
     else
-        if update_if_installed trivy; then
-            pkg_update
-            sudo apt install --only-upgrade -y trivy
-            echo -e "${GREEN}✓ Trivy updated to latest version${RESET}"
-            return 0
-        fi
-        sudo apt install -y wget gnupg
-        wget -qO- https://aquasecurity.github.io/trivy-repo/deb/public.key | sudo gpg --dearmor -o /usr/share/keyrings/trivy.gpg
-        echo "deb [signed-by=/usr/share/keyrings/trivy.gpg] https://aquasecurity.github.io/trivy-repo/deb $(lsb_release -sc) main" | sudo tee /etc/apt/sources.list.d/trivy.list
-        pkg_update
-        sudo apt install -y trivy
+        install_configured_apt "Trivy" trivy
     fi
-
     echo -e "${GREEN}✓ Trivy ready${RESET}"
 }
 
 install_gcp() {
-
-    echo -e "${BRIGHT}→ Installing Google Cloud SDK...${RESET}"
-
+    echo -e "${BRIGHT}→ Installing/updating Google Cloud SDK...${RESET}"
     if [[ "$PLATFORM" == "macos" ]]; then
         brew_cask_install_or_upgrade gcloud-cli
     else
-        if update_if_installed gcp; then
-            pkg_update
-            sudo apt install --only-upgrade -y google-cloud-cli
-            echo -e "${GREEN}✓ Google Cloud SDK updated to latest version${RESET}"
-            return 0
-        fi
-        sudo rm -f /etc/apt/sources.list.d/google-cloud-sdk.list
-        echo "deb [signed-by=/usr/share/keyrings/cloud.google.gpg] https://packages.cloud.google.com/apt cloud-sdk main" | sudo tee /etc/apt/sources.list.d/google-cloud-sdk.list
-        curl -fsSL https://packages.cloud.google.com/apt/doc/apt-key.gpg | sudo gpg --dearmor -o /usr/share/keyrings/cloud.google.gpg
-        pkg_update
-        sudo apt install -y google-cloud-cli
+        install_configured_apt "Google Cloud SDK" google-cloud-cli
     fi
-
-    echo -e "${GREEN}✓ Google Cloud SDK installed${RESET}"
+    echo -e "${GREEN}✓ Google Cloud SDK ready${RESET}"
 }
 
 install_azure_cli() {
-    echo -e "${BRIGHT}→ Installing/Updating Azure CLI...${RESET}"
-
+    echo -e "${BRIGHT}→ Installing/updating Azure CLI...${RESET}"
     if [[ "$PLATFORM" == "macos" ]]; then
         brew_install_or_upgrade azure-cli
     else
-        if tool_installed azure_cli; then
-            pkg_update
-            sudo apt install --only-upgrade -y azure-cli
-        else
-            curl -fsSL https://aka.ms/InstallAzureCLIDeb | sudo bash
-        fi
+        install_configured_apt "Azure CLI" azure-cli
     fi
-
     echo -e "${GREEN}✓ Azure CLI ready${RESET}"
 }
 
 install_kubernetes() {
-
-    echo -e "${BRIGHT}→ Installing Kubectl...${RESET}"
-
+    echo -e "${BRIGHT}→ Installing/updating Kubectl...${RESET}"
     if [[ "$PLATFORM" == "macos" ]]; then
         brew_install_or_upgrade kubectl
     else
-        (
-            local tmp release expected actual
-            tmp=$(mktemp -d "${TMPDIR:-/tmp}/ztk-kubectl.XXXXXXXX")
-            trap 'rm -rf -- "$tmp"' EXIT
-            release=$(curl -fsSL https://dl.k8s.io/release/stable.txt)
-            [[ "$release" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-            curl -fsSL "https://dl.k8s.io/release/$release/bin/linux/$LINUX_ARCH/kubectl" -o "$tmp/kubectl"
-            expected=$(curl -fsSL "https://dl.k8s.io/release/$release/bin/linux/$LINUX_ARCH/kubectl.sha256")
-            actual=$(sha256sum "$tmp/kubectl")
-            [[ "${actual%% *}" == "$expected" ]] || { echo 'kubectl checksum mismatch' >&2; exit 1; }
-            sudo install -o root -g root -m 0755 "$tmp/kubectl" /usr/local/bin/kubectl
-        )
+        install_configured_apt "Kubectl" kubectl
     fi
-    echo -e "${GREEN}✓ Kubectl installed${RESET}"
+    echo -e "${GREEN}✓ Kubectl ready${RESET}"
 }
 
 install_helm() {
-
-    echo -e "${BRIGHT}→ Installing Helm...${RESET}"
-
+    echo -e "${BRIGHT}→ Installing/updating Helm...${RESET}"
     if [[ "$PLATFORM" == "macos" ]]; then
         brew_install_or_upgrade helm
     else
-        (
-            local tmp
-            tmp=$(mktemp -d "${TMPDIR:-/tmp}/ztk-helm.XXXXXXXX")
-            trap 'rm -rf -- "$tmp"' EXIT
-            curl -fsSL -o "$tmp/get_helm.sh" https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3
-            bash "$tmp/get_helm.sh"
-        )
+        install_configured_apt "Helm" helm
     fi
-    echo -e "${GREEN}✓ Helm installed${RESET}"
+    echo -e "${GREEN}✓ Helm ready${RESET}"
 }
 
 install_minikube() {
-    echo -e "${BRIGHT}→ Installing Minikube...${RESET}"
-    
+    echo -e "${BRIGHT}→ Installing/updating Minikube...${RESET}"
     if [[ "$PLATFORM" == "macos" ]]; then
         brew_install_or_upgrade minikube
     else
-        (
-            local tmp
-            tmp=$(mktemp -d "${TMPDIR:-/tmp}/ztk-minikube.XXXXXXXX")
-            trap 'rm -rf -- "$tmp"' EXIT
-            curl -fsSL "https://storage.googleapis.com/minikube/releases/latest/minikube-linux-${LINUX_ARCH}" -o "$tmp/minikube"
-            sudo install -m 0755 "$tmp/minikube" /usr/local/bin/minikube
-        )
+        install_configured_apt "Minikube" minikube
     fi
-    echo -e "${GREEN}✓ Minikube installed${RESET}"
+    echo -e "${GREEN}✓ Minikube ready${RESET}"
 }
 
 install_nmap() {
-    echo -e "${BRIGHT}→ Installing/Updating Nmap...${RESET}"
-
+    echo -e "${BRIGHT}→ Installing/updating Nmap...${RESET}"
     if [[ "$PLATFORM" == "macos" ]]; then
         brew_install_or_upgrade nmap
     else
-        pkg_update
-
-        if tool_installed nmap; then
-            sudo apt install --only-upgrade -y nmap
-        else
-            sudo apt install -y nmap
-        fi
+        install_configured_apt "Nmap" nmap
     fi
-
     echo -e "${GREEN}✓ Nmap ready${RESET}"
 }
 
@@ -776,6 +647,10 @@ clear_queue() {
 run_install() {
     local tool="$1" log='' rc
     printf '%b→ Installing/updating %s...%b\n' "$BRIGHT" "${TOOL_DISPLAY[$tool]}" "$RESET"
+    if (( EUID == 0 )); then
+        echo "[FAILED] Run ZTK as a normal user; it requests sudo only for package operations." >&2
+        return 1
+    fi
     if [[ "$PACKAGE_MANAGER" == apt ]] && ! command -v apt >/dev/null 2>&1; then
         echo "[FAILED] An APT-based Linux distribution is required." >&2
         return 1
@@ -818,7 +693,7 @@ run_install() {
         printf '%b[FAILED] %s (exit %d).%b\n' "$BRIGHT" "${TOOL_DISPLAY[$tool]}" "$rc" "$RESET" >&2
         if [[ -n "${log:-}" ]]; then
             printf 'Installation log (private): %s\n' "$log" >&2
-            tail -n 15 -- "$log" >&2
+            tail -n 15 -- "$log" | LC_ALL=C tr -cd '\11\12\40-\176' >&2
         fi
     fi
     return "$rc"
@@ -876,6 +751,9 @@ USAGE:
     $SCRIPT_NAME --status           Show installation status
     $SCRIPT_NAME --version, -v      Show version information
     $SCRIPT_NAME --help, -h         Show this help message
+
+Linux installs use existing APT repositories only. Configure verified vendor
+repositories separately; no downloaded scripts or standalone binaries are executed.
 
 INTERACTIVE MODE CONTROLS:
     [1-17]  →  Select/Deselect tool for installation/update
