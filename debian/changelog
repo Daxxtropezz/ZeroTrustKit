@@ -1,3 +1,12 @@
+ztk (1.2.4~resolute) resolute; urgency=medium
+
+  * Add green ASCII shield, shell and lock branding.
+  * Detect installed and missing base packages by platform.
+  * Add quiet installation output, verbose mode and failure diagnostics.
+  * Isolate installer downloads and check kubectl download integrity.
+
+ -- Daxxtropezz <miraflores.john@gmail.com>  Tue, 08 Dec 2026 16:50:00 +0800
+
 ztk (1.2.3~resolute) resolute; urgency=medium
 
   * Update Fixes, unsused variables.
